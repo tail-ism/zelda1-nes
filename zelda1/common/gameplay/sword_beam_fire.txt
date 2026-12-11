@@ -1,0 +1,4 @@
+-- Gameplay: Requires at least 3/4 of Link's last heart ($C0) to fire sword beams
+--           instead of the vanilla 1/2 heart threshold ($80).
+
+7.f879		MakeSwordShot		raise sword beam threshold from $80 to $C0):

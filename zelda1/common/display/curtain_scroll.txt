@@ -1,0 +1,8 @@
+-- Display: Smooth sub-tile (2px step) opening curtain scroll effect.
+-- Uses 22x 8x16 edge sprites + a virtual 1KB CHR page ($0C00) to smooth Zelda 1's 8px column steps.
+
+7.eabf		UpdateMode3Unfurl	bne @Loop -> bpl @Loop so left column finishes to $FF
+7.ebe1
+
+7248		UpdateWorldCurtainEffect	Uses 22x 8x16 edge sprites + a virtual 1KB CHR page ($0C00) to smooth Zelda 1's 8px column steps.
+724a

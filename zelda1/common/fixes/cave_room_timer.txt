@@ -1,0 +1,6 @@
+-- Fix: Resets the object meta timer ($28,X) when spawning cave/room sprites
+--      to prevent lengthy random countdowns before NPCs/objects appear.
+
+-- Note: JPN (cart) already resets ObjTimer,x natively; only needed on USA revisions.
+
+5.886e		InitMode_EnterRoom		reset meta timer on entry

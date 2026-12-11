@@ -1,0 +1,4 @@
+-- Gameplay: Allows saving manually while paused by pressing Up+A on Controller 1 ($FA)
+--           instead of requiring Up+A on Controller 2 ($FB).
+
+5.80da		CheckPauseSaveInput		read Controller 1 $FA instead of Controller 2 $FB for pause save

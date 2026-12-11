@@ -1,0 +1,5 @@
+-- Fix: Prevents Link from phasing through locked keyhole doors while any shutter door
+--      in the room is opening (redirects TouchDoorKey's BNE to TouchDoorWall).
+
+5.9273   	 TouchDoorKey		redirect to TouchDoorWall
+5.927b

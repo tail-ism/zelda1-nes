@@ -1,0 +1,5 @@
+-- Gameplay: Pressing Select on the overworld/dungeon toggles the equipped B-button item
+--           instead of pausing the game (Start still pauses normally).
+
+7.ec3c		CheckPauseInput		hijack Select press to cycle B-button item instead of pausing
+7.ec6a

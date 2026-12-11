@@ -1,0 +1,6 @@
+-- Fix: Fixes bottom-right HUD corner visual garble during overworld scrolling
+--      by aligning the scanline-63 split writes with HBlank and temporarily
+--      switching MMC1 mirroring during horizontal scroll to avoid nametable overflow.
+
+5.8560		@WaitAndScrollToSplitBottom	wait hblank
+5.8588		@WaitAndScrollToSplitBottom	mmc1 v-mirror, then h-mirror

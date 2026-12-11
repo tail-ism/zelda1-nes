@@ -1,0 +1,4 @@
+-- Fix: Stops HUD from disappearing when entering or leaving caves on the overworld.
+-- Note: JPN (cart) already keeps the HUD visible during cave transitions natively.
+
+5.8521		LayoutRoomOrCaveOW	keep HUD visible while transition loading pause

@@ -1,0 +1,5 @@
+-- Gameplay: Stops 1-Rupee drops ($16) from flashing between blue and orange palettes,
+--           keeping them solid orange/gold (palette 2).
+
+7.e73f		DrawItemBySlot		lock 1-Rupee drops to palette 2
+7.e75f

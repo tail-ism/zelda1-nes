@@ -1,0 +1,5 @@
+-- Fix: Resets dungeon room open-door flags ($EE) when loading a level
+--      to prevent the Q1-D1 locked door from opening on its own if you enter and leave.
+
+5.b4a3		@LoadLevel	reset door flags on dungeon entry  [pirouette exploit]
+5.b4ab

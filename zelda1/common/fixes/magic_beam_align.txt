@@ -1,0 +1,4 @@
+-- Fix: Aligns sword beam ($10) and magic rod beam ($80) sprite X-positions
+--      when firing vertically (down / up).
+
+7.f831		@DrawSwordOrRod		moves beam xpos by few pixels

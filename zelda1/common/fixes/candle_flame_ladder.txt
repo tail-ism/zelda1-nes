@@ -1,0 +1,5 @@
+-- Fix: Prevents sideways knockback shove when taking candle flame damage while on the Stepladder
+--      (blocks damage-boosting across 1-tile water/pit gaps).
+
+7.f902		UpdateFire		remove knockback after damage if side-ladder
+7.f900

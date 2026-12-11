@@ -1,0 +1,4 @@
+-- Fix: Resets Link's Y-coordinate off-screen ($F8) when exiting caves to prevent 1-frame sprite flicker.
+-- Note: JPN (cart) already resets Link's Y-coordinate off-screen on cave exit natively.
+
+5.8f5d		GoToModeAFromCave 	hide Link off-screen at $F8 on cave exit

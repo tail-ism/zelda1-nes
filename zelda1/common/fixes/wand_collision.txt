@@ -1,0 +1,4 @@
+-- Fix: Prevents premature wand hitbox collision 1 tile above Link during the
+--      pre-attack windup frames ($30-$31); only registers hits at frame >= $32.
+
+7d64		CheckMonsterArrowOrRodCollision		ignore wand windup frames < $32

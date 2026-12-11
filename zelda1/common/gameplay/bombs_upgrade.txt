@@ -1,0 +1,14 @@
+-- Gameplay: Increases initial max bombs (8 -> 10), bomb capacity upgrades (+4 -> +10),
+--           and bomb pickup drops (1 -> 5).
+
+2.9f4b		@CopyName		initial max bombs 1st quest
+2.a18c
+
+2.af83		@ClearBlock		initial max bombs 2nd quest
+2.b197
+
+2.4b8a		@CheckCanPay		bombs upgrade
+2.486c
+
+73e1		CheckClass1		bombs dropped  [id check]
+73e3

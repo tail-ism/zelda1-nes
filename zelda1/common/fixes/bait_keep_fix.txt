@@ -1,0 +1,5 @@
+-- Fix: Removes the Bait item from inventory ($065D) the exact moment it is given to the Goriya
+--      ("GRUMBLE, GRUMBLE...") to prevent players from keeping it via Up+A save exploits.
+
+1.8c88		UpdateGrumble1		remove item at jingle
+1.896a

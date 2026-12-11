@@ -1,0 +1,4 @@
+-- Gameplay: Defeats Pols Voice enemies when playing the Recorder/Flute ($051B != 0)
+
+5.9c31		L_PolsVoice_DrawAndCheckCollisions		defeat Pols Voice after Recorder/Flute melody
+5.9c39

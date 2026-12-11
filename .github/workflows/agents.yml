@@ -1,0 +1,29 @@
+name: Update Agents Branch
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: agents-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.actor != 'github-actions[bot]'
+    uses: ./.github/workflows/squash.yml
+
+  trigger-bundle:
+    if: github.actor != 'github-actions[bot]'
+    needs: cleanup
+    uses: tail-ism/tail-ism/.github/workflows/build-agents-bundle.yml@build
+    with:
+      game_repo: ${{ github.repository }}
+      game_ref: ${{ github.ref_name }}
+      output_branch: agents
+    secrets:
+      GH_PAT: ${{ secrets.GH_PAT }}
