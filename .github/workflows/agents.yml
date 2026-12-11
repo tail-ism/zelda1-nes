@@ -16,7 +16,6 @@ jobs:
       TARGET_BRANCH: agents
       ZIP_URLS: |
         https://github.com/tail-ism/tail-ism/archive/refs/heads/build.zip
-        https://github.com/tail-ism/fceumm-nes/archive/refs/heads/luajit.zip
         https://github.com/tail-ism/framework/archive/refs/heads/luajit.zip
         https://github.com/tail-ism/framework/archive/refs/heads/nes.zip
         https://github.com/tail-ism/zelda1-nes/archive/refs/heads/luajit.zip
@@ -48,6 +47,11 @@ jobs:
             # Clean up before the next loop iteration
             rm -rf repo.zip temp_extract
           done
+
+      - name: 2. Download clean patch/diff directly
+        run: |
+          # Use -f so the build fails if GitHub returns a 404 or timeout error page
+          curl -fL "https://github.com/tail-ism/fceumm-nes/compare/master...tail-ism:fceumm-nes:luajit.patch" -o fceumm-nes.patch
 
       - name: 2. Delete .github folders completely
         run: |
