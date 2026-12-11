@@ -1,29 +1,66 @@
-name: Update Agents Branch
+name: Build and Push Orphan Branch (Multiple Zips)
 
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches:
+      - luajit
 
 permissions:
   contents: write
-  actions: write
-
-concurrency:
-  group: agents-${{ github.ref_name }}
-  cancel-in-progress: false
 
 jobs:
-  cleanup:
-    if: github.actor != 'github-actions[bot]'
-    uses: ./.github/workflows/squash.yml
+  build-orphan:
+    runs-on: ubuntu-latest
+    env:
+      TARGET_BRANCH: agents
+      ZIP_URLS: |
+        https://github.com/tail-ism/tail-ism/archive/refs/heads/build.zip
+        https://github.com/tail-ism/fceumm-nes/archive/refs/heads/luajit.zip
+        https://github.com/tail-ism/framework/archive/refs/heads/luajit.zip
+        https://github.com/tail-ism/framework/archive/refs/heads/nes.zip
+        https://github.com/tail-ism/zelda1-nes/archive/refs/heads/luajit.zip
 
-  trigger-bundle:
-    if: github.actor != 'github-actions[bot]'
-    needs: cleanup
-    uses: tail-ism/tail-ism/.github/workflows/build-agents-bundle.yml@build
-    with:
-      game_repo: ${{ github.repository }}
-      game_ref: ${{ github.ref_name }}
-      output_branch: agents
-    secrets:
-      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 0. Create orphan branch and wipe working directory
+        run: |
+          git checkout --orphan ${{ env.TARGET_BRANCH }}
+          git rm -rf .
+
+      - name: 1. Download and extract each zip into numbered folders
+        run: |
+          for url in $ZIP_URLS; do
+            echo "Processing $url into folder"
+            
+            curl -L "$url" -o repo.zip
+            
+            # Extract and strip top-level directory
+            mkdir -p temp_extract
+            unzip -q repo.zip -d temp_extract
+            EXTRACTED_DIR=$(find temp_extract -mindepth 1 -maxdepth 1 -type d)
+
+            # Move contents into the numbered folder
+            cp -r "$EXTRACTED_DIR"/. "."/
+
+            # Clean up before the next loop iteration
+            rm -rf repo.zip temp_extract
+          done
+
+      - name: 2. Delete .github folders completely
+        run: |
+          find . -type d -name ".github" -exec rm -rf {} +
+
+      - name: 3. Delete folder_x/*.txt recursively
+        run: |
+          find . -type d -name "." -exec find {} -type f -name "*.txt" -delete \;
+
+      - name: 4. Commit and push to the same repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add .
+          git commit -m "Automated build from multiple zips"
+          git push -f origin ${{ env.TARGET_BRANCH }}
