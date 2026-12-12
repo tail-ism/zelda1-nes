@@ -14,8 +14,10 @@ local target = ({
     jpn    = { pc = 0x8D3F, rom = 0x04D3F },
 })[rom_version]
 
+local active_hook = nil
+
 if target and romcmp(target.rom, { 0xD0 }) then
-    pc_hook(target.pc, rom_cond(target.rom), function()
+    active_hook = pc_hook(target.pc, rom_cond(target.rom), function()
         if cpu.zf == 0 then return end -- Still copying data; wait for final iteration
         overlays.run()
     end)
@@ -24,12 +26,17 @@ else
 end
 
 -- Re-apply WRAM overlays when loading a savestate
-emu.loadstate.add(function()
+local loadstate_cb = emu.loadstate.add(function()
     overlays.run()
 end)
 
--- Wipe registered WRAM overlay callbacks before L5 hot-reload
+-- Wipe registered WRAM overlay callbacks & unhook PC trap before hot-reload
 on_reload.add(function()
+    if active_hook then
+        pc_unhook(target.pc, active_hook)
+        active_hook = nil
+    end
+    emu.loadstate.remove(loadstate_cb)
     overlays.clear()
 end)
 

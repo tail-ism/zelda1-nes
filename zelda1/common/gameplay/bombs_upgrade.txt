@@ -3,9 +3,14 @@
 
 2.9f4b		@CopyName		initial max bombs 1st quest
 2.a18c
+690d <-- target
+608f
 
 2.af83		@ClearBlock		initial max bombs 2nd quest
 2.b197
+68e5
+6067
+603f
 
 2.4b8a		@CheckCanPay		bombs upgrade
 2.486c

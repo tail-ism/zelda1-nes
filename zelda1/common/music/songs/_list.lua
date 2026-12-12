@@ -1,5 +1,3 @@
-local song_t = {}
-
 local zelda1_dungeon_theme = reload('zelda1_dungeon_theme')
 
 local songs = {
@@ -17,4 +15,4 @@ on_reload.add(function()
     end
 end)
 
-return song_t
+return songs

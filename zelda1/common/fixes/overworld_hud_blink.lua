@@ -10,13 +10,14 @@ local COL_COUNTER = 0x0006 -- Tile column index (0..15) during cave transition d
 local GAME_MODE   = 0x0012 -- Current game mode ($0A = Overworld, $0B = Cave/Transition)
 
 -- LayoutRoomOrCaveOW -> WaitAndScrollToSplitBottom (keep HUD visible during cave transitions):
-local cpu_pc, rom_addr = 0xAAB4, 0x16AB4
-local hud_pc, hud_rom  = 0x8521, 0x14521
+local target = ({
+    usa_10 = { pc = 0xAAB4, rom = 0x16AB4, hud_pc = 0x8521, hud_rom = 0x14521 },
+})[rom_version]
 
-if romcmp(rom_addr, { 0xE6, 0x06, 0xA5, 0x06 }) and romcmp(hud_rom, { 0xAD, 0x02, 0x20, 0x29, 0x40 }) then
+if target and romcmp(target.rom, { 0xE6, 0x06, 0xA5, 0x06 }) and romcmp(target.hud_rom, { 0xAD, 0x02, 0x20, 0x29, 0x40 }) then
     local dma_done = false
 
-    pc_hook(cpu_pc, rom_cond(rom_addr), function()
+    pc_hook(target.pc, rom_cond(target.rom), function()
         if cpu.is_fast then return end
         if (ram[COL_COUNTER] & 3) ~= 0 then return end
 
@@ -38,10 +39,10 @@ if romcmp(rom_addr, { 0xE6, 0x06, 0xA5, 0x06 }) and romcmp(hud_rom, { 0xAD, 0x02
         ppu.stat = ppu.stat & ~0x40
 
         dma_done = false
-        ppu.mask = 0x1E                 -- Enable background + sprite rendering
+        ppu.mask = 0x1E                        -- Enable background + sprite rendering
 
-        ram[COL_COUNTER] += 1           -- Perform skipped `inc $06` column bump
-        cpu.jsr(hud_pc, cpu_pc + 2)     -- Draw HUD and return past 2-byte `inc $06`
+        ram[COL_COUNTER] += 1                  -- Perform skipped `inc $06` column bump
+        cpu.jsr(target.hud_pc, target.pc + 2)  -- Draw HUD and return past 2-byte `inc $06`
     end)
 else
     print("warning: overworld_hud_blink anchor mismatch in Bank 5")

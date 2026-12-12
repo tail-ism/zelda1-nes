@@ -9,7 +9,6 @@ include '../common.fixes' {
 	'overworld_hud_blink',		-- Stops HUD from disappearing when entering or leaving caves during overworld map
 	'overworld_leave_cave',		-- Fix wrong player sprite position when leaving overworld from caves
 	'wand_collision',			-- Fixes the collision above link when swinging the wand.
-	'world_scroll_timing',		-- Fix for Y-scroll timing glitch
 }
 
 
@@ -17,16 +16,18 @@ include '../common.fixes' {
 -- QOL
 include '../common.display' {
 	'curtain_scroll',			-- Add smooth curtain scroll
-	'smooth_vscroll',			-- Smooth vertical scrolling
+	'smooth_scroll',			-- Smooth h/v scrolling
 }
 
 
 include '../common.gameplay' {
 	'bombs_upgrade',			-- Increase initial max bombs and upgrades to 10
+	'green_rupee',				-- Remove 1 Rupee flashing + color change
 	'item_toggle',				-- Pressing Select toggles the selected B Button item from the inventory
 	'manual_save',				-- Save manually by pressing Pause and then Up+A (Button combo can be modified)
-	'rupee_flash',				-- Remove 1 Rupee flashing
+	--'rupee_flash',				-- Remove 1 Rupee flashing
 	'sword_beam_fire',			-- Stop fire at 3/4 hearts full
+	'text_speed',				-- Faster text printing
 }
 
 
@@ -39,4 +40,9 @@ include '../common.music' {
 
 include 'zelda1.gameplay' {
 	'zelda_name_1st_quest',		-- ZELDA name doesn't trigger 2nd Quest on file creation
+}
+
+
+include 'zelda1.display' {
+	'hud_location',				-- Top HUD coordinate & region name (e.g., H-8 STARTING POINT)
 }

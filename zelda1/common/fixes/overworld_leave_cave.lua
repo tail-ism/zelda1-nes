@@ -8,10 +8,12 @@
 if rom_version == "jpn" then return end
 
 -- GoToModeAFromCave (hide Link off-screen at $F8 on cave exit):
-local cpu_pc, rom_addr = 0x8F5D, 0x14F5D
+local target = ({
+    usa_10 = { pc = 0x8F5D, rom = 0x14F5D },
+})[rom_version]
 
-if romcmp(rom_addr, { 0xA9, 0x0A, 0x85, 0x12 }) then
-    pc_hook(cpu_pc, rom_cond(rom_addr), function()
+if target and romcmp(target.rom, { 0xA9, 0x0A, 0x85, 0x12 }) then
+    pc_hook(target.pc, rom_cond(target.rom), function()
         ram[0x84] = 0xF8 -- Move player sprite off-screen ($F8) during transition
     end)
 else

@@ -13,7 +13,7 @@ local MANUAL_SAVE_COMBO = 0x88 -- Up + A
 -- CheckPauseSaveInput (read Controller 1 $FA instead of Controller 2 $FB for pause save):
 local addr = ({
     usa_10 = 0x140DA,
-    usa_10 = 0x140DA,
+    jpn = 0x140DA,
 })[rom_version]
 
 if not addr then

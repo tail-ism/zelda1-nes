@@ -1,11 +1,21 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- SPDX-FileCopyrightText: DarkSamus993 (The Legend of Zelda Redux)
 
--- Gameplay: Pressing Select on the overworld/dungeon toggles the equipped B-button item
---           instead of pausing the game (Start still pauses normally).
--- Based on: Select Item Toggle by DarkSamus993 (The Legend of Zelda Redux)
+-- Gameplay: Pressing L or R shoulder buttons during active gameplay (or while paused on the
+--           subscreen) cycles the equipped B-button item backward (L) or forward (R).
 
--- Inventory item slot IDs (relative to $0657, equipped ID stored at $0656)
+local GAME_MODE      = 0x0012 -- $05 = Active Overworld/Dungeon gameplay (includes pause subscreen)
+local SFX_TRIGGER    = 0x0602 -- Sound effect queue (1 = cursor beep)
+local EQUIPPED_ITEM  = 0x0656 -- Currently equipped B-button item ID
+local ITEM_BOW       = 0x065A -- 1 = Bow owned (required to equip Arrows)
+local INVENTORY_BASE = 0x0657 -- Base address for item ownership flags
+
+-- Libretro joypad bitmasks (RETRO_DEVICE_ID_JOYPAD_L = 10, R = 11)
+local BTN_L          = 0x0400
+local BTN_R          = 0x0800
+local BTN_LR_MASK    = BTN_L | BTN_R
+
+-- Inventory item slot IDs (relative to $0657)
 local ITEM_BOMB            = 1
 local ITEM_ARROW           = 2
 local ITEM_CANDLE          = 4
@@ -29,8 +39,10 @@ local item_wheel = {
     { ITEM_ROD },                             -- Slot 8
 }
 
-local function rotate_item_slot()
-    local current_item = ram[0x0656]
+local pad_ptr = safecast("uint16_t *", raw_input.pad)
+
+local function rotate_item_slot(step)
+    local current_item = ram[EQUIPPED_ITEM]
     local max_slots    = #item_wheel
     local start_slot   = 1
 
@@ -46,15 +58,14 @@ local function rotate_item_slot()
 
     local check_slot    = start_slot
     local selected_item = nil
-    local have_bow      = (ram[0x065A] == 1)
+    local have_bow      = (ram[ITEM_BOW] == 1)
 
     for _ = 1, max_slots do
-        check_slot = (check_slot % max_slots) + 1
+        check_slot = ((check_slot - 1 + step) % max_slots) + 1
         local group = item_wheel[check_slot]
 
         for _, item_id in ipairs(group) do
-            if ram[0x0657 + item_id] ~= 0 then
-                -- Arrows require owning the Bow ($065A)
+            if ram[INVENTORY_BASE + item_id] ~= 0 then
                 if item_id ~= ITEM_ARROW or have_bow then
                     selected_item = item_id
                     break
@@ -65,26 +76,25 @@ local function rotate_item_slot()
         if selected_item then break end
     end
 
-    -- Equip new item and play cursor SFX only if another valid item was found
     if selected_item and selected_item ~= current_item then
-        ram[0x0602] = 1             -- Play cursor SFX
-        ram[0x0656] = selected_item -- Equip B-button item
+        ram[SFX_TRIGGER]   = 1             -- Play cursor SFX
+        ram[EQUIPPED_ITEM] = selected_item -- Equip B-button item
     end
 end
 
--- CheckPauseInput (hijack Select press to cycle B-button item instead of pausing):
-local target = ({
-    usa_10 = { pc = 0xEC3C, rom = 0x1EC3C },
-    jpn    = { pc = 0xEC6A, rom = 0x1EC6A },
-})[rom_version]
+local prev_lr = 0
 
-if target and romcmp(target.rom, { 0xA5, 0xE0, 0x49, 0x01, 0x85, 0xE0 }) then
-    local skip_pc = target.pc + 13 -- Jump past pause toggle & pause SFX
+pre_frame_hook(function()
+    local cur_lr  = pad_ptr[0] & BTN_LR_MASK
+    local pressed = cur_lr & ~prev_lr
+    prev_lr = cur_lr
 
-    pc_hook(target.pc, rom_cond(target.rom), function()
-        rotate_item_slot()
-        cpu.jmp(skip_pc)
-    end)
-else
-    print("warning: item_toggle anchor mismatch in Bank 7")
-end
+    if pressed == 0 then return end
+    if ram[GAME_MODE] ~= 0x05 or ram[0x00E0] ~= 0 then return end
+
+    if (pressed & BTN_R) ~= 0 then
+        rotate_item_slot(1)
+    elseif (pressed & BTN_L) ~= 0 then
+        rotate_item_slot(-1)
+    end
+end)

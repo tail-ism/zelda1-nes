@@ -5,14 +5,17 @@
 --      when firing vertically (down / up).
 
 -- @DrawSwordOrRod (nudge vertical sword/rod beam X-position):
-local cpu_pc, rom_addr = 0xF831, 0x1F831
+local target = ({
+    usa_10 = { pc = 0xF831, rom = 0x1F831 },
+    jpn    = { pc = 0xF831, rom = 0x1F831 },
+})[rom_version]
 
-if romcmp(rom_addr, { 0xB5, 0x98, 0x29, 0x03 }) then
+if target and romcmp(target.rom, { 0xB5, 0x98, 0x29, 0x03 }) then
     -- X-position nudges indexed by direction (0 = left/right, 1 = down, 2 = up)
     local sword_beam = { 0, 1, -1 }
     local rod_beam   = { 0, 1, -1 }
 
-    pc_hook(cpu_pc, rom_cond(rom_addr), function()
+    pc_hook(target.pc, rom_cond(target.rom), function()
         local x        = cpu.x
         local obj_type = ram[0xAC + x] -- ObjState/Type,x
         local xpos_idx = 0x70 + x      -- ObjX,x
