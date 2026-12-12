@@ -1,6 +1,0 @@
--- Display: Smooth sub-tile (2px / 4px step) VERTICAL room transition scrolling only.
-
-5.8235		ScrollWorldDownOrH		sbc #$08 -> sbc #$04 (move player sprite up 4px/step)
-5.81f9		ScrollWorldUp			adc #$08 -> adc #$04 (move player sprite down 4px/step)
-5.8497		UpdateMode7Scroll_Sub2		adc #$01 -> adc #$00 (keep vscroll frame tick aligned)
-5.8560		WaitAndScrollToSplitBottom	HBlank split scroll + sub-tile fine_y (skips vanilla $2007 dummy reads)
