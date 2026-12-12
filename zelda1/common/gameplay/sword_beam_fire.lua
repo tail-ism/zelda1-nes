@@ -8,7 +8,7 @@
 -- MakeSwordShot (raise sword beam threshold from $80 to $C0):
 local addr = ({
     usa_10 = 0x1F879,
-    usa_10 = 0x1F879,
+    jpn = 0x1F879,
 })[rom_version]
 
 if not addr then
