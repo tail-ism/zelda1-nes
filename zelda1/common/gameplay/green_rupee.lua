@@ -88,7 +88,6 @@ post_frame_hook(function()
 
     -- A. Recolor HUD Rupee icon at NT (11, 3) -> X = 88..95, Y = 24..31 (tile $F7)
     local mode = ram[GAME_MODE]
-	print(mode)
     if ram[MENU_STATE] == 0 and mode >= 0x02 and mode <= 0x10 then
         local hud_remap = {
             [0x80 | (pal[0x05] & 0x3F)] = GREEN_DARK,
