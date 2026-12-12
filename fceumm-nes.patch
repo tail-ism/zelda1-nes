@@ -1,0 +1,2085 @@
+From e0a1c593e33e1bb9e2192f74cf84536525a90e50 Mon Sep 17 00:00:00 2001
+From: tail-ism <344906842+tail-ism@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 21:57:35 +0000
+Subject: [PATCH 1/2] Add files via upload
+
+---
+ .github/workflows/orphan.yml    |  39 +++++
+ .github/workflows/squash.yml    |  93 ++++++++++++
+ Makefile.common                 |  21 +++
+ Makefile.libretro               |  61 +++++++-
+ src/cart.c                      |  16 ++-
+ src/cart.h                      |   3 +
+ src/drivers/libretro/libretro.c |  97 ++++++++++++-
+ src/luajit/l_cpu.c              |  96 +++++++++++++
+ src/luajit/l_cpu.h              |  67 +++++++++
+ src/luajit/l_emu.c              | 245 ++++++++++++++++++++++++++++++++
+ src/luajit/l_emu.h              |  53 +++++++
+ src/luajit/l_input.c            |  25 ++++
+ src/luajit/l_input.h            |  19 +++
+ src/luajit/l_memory.c           | 109 ++++++++++++++
+ src/luajit/l_memory.h           |   8 ++
+ src/luajit/l_ppu.c              |  60 ++++++++
+ src/luajit/l_ppu.h              |   8 ++
+ src/luajit/l_state.c            |  60 ++++++++
+ src/luajit/l_state.h            |  10 ++
+ src/ppu.c                       | 185 ++++++++++++++++++++----
+ src/ppu.h                       |   6 +
+ src/pputile.h                   |   2 +-
+ src/state.c                     |  14 +-
+ src/state.h                     |   2 +-
+ src/x6502.c                     | 115 ++++++++++-----
+ 25 files changed, 1345 insertions(+), 69 deletions(-)
+ create mode 100644 .github/workflows/orphan.yml
+ create mode 100644 .github/workflows/squash.yml
+ create mode 100644 src/luajit/l_cpu.c
+ create mode 100644 src/luajit/l_cpu.h
+ create mode 100644 src/luajit/l_emu.c
+ create mode 100644 src/luajit/l_emu.h
+ create mode 100644 src/luajit/l_input.c
+ create mode 100644 src/luajit/l_input.h
+ create mode 100644 src/luajit/l_memory.c
+ create mode 100644 src/luajit/l_memory.h
+ create mode 100644 src/luajit/l_ppu.c
+ create mode 100644 src/luajit/l_ppu.h
+ create mode 100644 src/luajit/l_state.c
+ create mode 100644 src/luajit/l_state.h
+
+diff --git a/.github/workflows/orphan.yml b/.github/workflows/orphan.yml
+new file mode 100644
+index 000000000..044cd8840
+--- /dev/null
++++ b/.github/workflows/orphan.yml
+@@ -0,0 +1,39 @@
++name: Create Blank Orphan Branch
++
++on:
++  # push:
++  workflow_dispatch:
++
++permissions:
++  contents: write
++
++jobs:
++  create-orphan:
++    runs-on: ubuntu-latest
++    steps:
++      - name: Checkout repository
++        uses: actions/checkout@v4
++
++      - name: Create blank orphan branch with README
++        run: |
++          BRANCH="blank"
++          
++          # Configure git identity to the user who triggered the workflow
++          git config user.name "${{ github.actor }}"
++          git config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
++
++          # Create orphan branch and wipe tracked files
++          git checkout --orphan "$BRANCH"
++          git rm -rf .
++
++          # Remove any remaining untracked files or folders (including .github)
++          git clean -fdx
++
++          # Create basic README.md and commit
++          echo "# $BRANCH" > README.md
++          echo "This is an orphan branch." >> README.md
++          git add README.md
++          git commit -m "Initial commit on orphan branch"
++
++          # Push to remote
++          git push -u origin "$BRANCH"
+diff --git a/.github/workflows/squash.yml b/.github/workflows/squash.yml
+new file mode 100644
+index 000000000..1fc0b7076
+--- /dev/null
++++ b/.github/workflows/squash.yml
+@@ -0,0 +1,93 @@
++name: Squash Consecutive Author Commits
++
++on:
++  # push:
++  workflow_call:
++  workflow_dispatch:
++    inputs:
++      target_branch:
++        description: 'Branch to squash commits on'
++        required: true
++        default: 'luajit'
++      commit_message:
++        description: 'Optional custom commit message (defaults to first commit message in streak)'
++        required: false
++        default: ''
++
++permissions:
++  contents: write
++  actions: write
++
++concurrency:
++  group: squash-${{ inputs.target_branch || github.ref_name }}
++  cancel-in-progress: false
++
++jobs:
++  squash-commits:
++    # Prevent infinite loop when the workflow force-pushes the squashed commit
++    if: github.actor != 'github-actions[bot]'
++    runs-on: ubuntu-latest
++    steps:
++      - name: Checkout target branch with full history
++        uses: actions/checkout@v4
++        with:
++          ref: ${{ inputs.target_branch || github.ref_name }}
++          fetch-depth: 0
++
++      - name: Squash consecutive commits by the latest author
++        env:
++          CUSTOM_MSG: ${{ inputs.commit_message }}
++          TARGET_BRANCH: ${{ inputs.target_branch || github.ref_name }}
++        run: |
++          if [ -z "$TARGET_BRANCH" ]; then
++            echo "Error: TARGET_BRANCH is empty."
++            exit 1
++          fi
++
++          LATEST_AUTHOR_EMAIL=$(git log -1 --format='%ae')
++          LATEST_AUTHOR_NAME=$(git log -1 --format='%an')
++
++          git config user.name "$LATEST_AUTHOR_NAME"
++          git config user.email "$LATEST_AUTHOR_EMAIL"
++
++          BASE_COMMIT=$(git log --format='%H %ae' | awk -v auth="$LATEST_AUTHOR_EMAIL" '$2 != auth {print $1; exit}')
++
++          if [ -z "$BASE_COMMIT" ]; then
++            COMMIT_COUNT=$(git rev-list --count HEAD)
++            FIRST_COMMIT=$(git rev-list --max-parents=0 HEAD | tail -n 1)
++          else
++            COMMIT_COUNT=$(git rev-list --count "${BASE_COMMIT}..HEAD")
++            FIRST_COMMIT=$(git rev-list --reverse "${BASE_COMMIT}..HEAD" | head -n 1)
++          fi
++
++          if [ "$COMMIT_COUNT" -le 1 ]; then
++            echo "Only 1 consecutive commit by ${LATEST_AUTHOR_NAME}. Nothing to squash."
++            exit 0
++          fi
++
++          FIRST_MSG=$(git log -1 --format='%B' "$FIRST_COMMIT")
++          MSG="${CUSTOM_MSG:-$FIRST_MSG}"
++
++          if [ -z "$BASE_COMMIT" ]; then
++            git checkout --orphan temp-squash-branch
++            git commit -m "$MSG"
++            git branch -M "$TARGET_BRANCH"
++          else
++            git reset --soft "$BASE_COMMIT"
++            git commit -m "$MSG"
++          fi
++
++          git push --force-with-lease origin "HEAD:refs/heads/${TARGET_BRANCH}"
++          echo "Successfully squashed ${COMMIT_COUNT} commits into 1 using message from ${FIRST_COMMIT}."
++
++      - name: Wipe previous workflow runs
++        if: always()
++        env:
++          GH_TOKEN: ${{ github.token }}
++          CURRENT_RUN_ID: ${{ github.run_id }}
++        run: |
++          gh run list --repo "$GITHUB_REPOSITORY" --limit 1000 --json databaseId --jq '.[].databaseId' | while read -r id; do
++            if [ "$id" != "$CURRENT_RUN_ID" ]; then
++              gh run delete "$id" --repo "$GITHUB_REPOSITORY" || true
++            fi
++          done
+diff --git a/Makefile.common b/Makefile.common
+index 58b44fe26..c83e4b753 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -62,6 +62,20 @@ SOURCES_C += \
+ 	$(CORE_DIR)/unif.c \
+ 	$(CORE_DIR)/x6502.c
+ 
++
++ifeq ($(HAVE_LUAJIT), 1)
++	COREDEFINES += -I$(CORE_DIR)/luajit/include
++
++	SOURCES_C += \
++		$(CORE_DIR)/luajit/l_emu.c \
++		$(CORE_DIR)/luajit/l_cpu.c \
++		$(CORE_DIR)/luajit/l_input.c \
++		$(CORE_DIR)/luajit/l_memory.c \
++		$(CORE_DIR)/luajit/l_ppu.c \
++		$(CORE_DIR)/luajit/l_state.c
++endif
++
++
+ ifeq ($(HAVE_HDPACK), 1)
+ 	COREDEFINES += -DHAVE_HDPACK
+ 	SOURCES_C += \
+@@ -90,6 +104,13 @@ ifeq ($(HAVE_HDPACK), 1)
+ 	# avoid colliding with the frontend's own zlib.
+ endif
+ 
++# memory_stream is consumed directly by the core's savestate code
++# (state.c / FCEUSS_Save_Mem / FCEUSS_Load_Mem) and must be linked into
++# the core itself even on statically-linked platforms, where the frontend
++# does not export libretro-common symbols. Keep it outside the
++# STATIC_LINKING guard below.
++SOURCES_C += $(LIBRETRO_COMM_DIR)/streams/memory_stream.c
++
+ ifneq ($(STATIC_LINKING), 1)
+ 	SOURCES_C += \
+ 		$(LIBRETRO_COMM_DIR)/compat/compat_posix_string.c \
+diff --git a/Makefile.libretro b/Makefile.libretro
+index 5b90d4092..92963859e 100644
+--- a/Makefile.libretro
++++ b/Makefile.libretro
+@@ -55,6 +55,8 @@ ifneq ($(GIT_VERSION)," unknown")
+ 	CFLAGS += -DGIT_VERSION=\"$(GIT_VERSION)\"
+ endif
+ 
++CORE_DIR := src
++
+ ifneq (,$(findstring msvc,$(platform)))
+ LIBM :=
+ else
+@@ -67,6 +69,7 @@ ifeq ($(platform), unix)
+ 	TARGET := $(TARGET_NAME)_libretro.so
+ 	fpic := -fPIC
+     WANT_32BPP := 1
++	HAVE_LUAJIT := 1
+ ifneq ($(findstring SunOS,$(shell uname -a)),)
+ 	CC = gcc
+ 	SHARED := -shared -z defs
+@@ -84,6 +87,7 @@ else ifeq ($(platform), osx)
+ 	TARGET := $(TARGET_NAME)_libretro.dylib
+ 	fpic := -fPIC
+ 	SHARED := -dynamiclib
++	HAVE_LUAJIT := 1
+ 	ifeq ($(arch),ppc)
+ 		ENDIANNESS_DEFINES += -DMSB_FIRST -DHAVE_NO_LANGEXTRA
+     else
+@@ -697,6 +701,22 @@ else
+ 	CC ?= gcc
+ 	SHARED := -shared -static-libgcc -static-libstdc++ -s -Wl,--version-script=src/drivers/libretro/link.T
+     WANT_32BPP := 1
++
++	HAVE_LUAJIT := 1
++endif
++
++ifeq ($(HAVE_LUAJIT), 1)
++	CFLAGS += -DLUAJIT
++	CXXFLAGS += -DLUAJIT
++	LUAJIT_DIR := $(CORE_DIR)/deps/luajit
++	LUAJIT_LIB := $(CORE_DIR)/luajit/lib/libluajit.a
++	ifeq ($(platform), win)
++		LIBS += -L$(CORE_DIR)/luajit/lib -lluajit -lm -lwinmm
++	else
++		LIBS += -L$(CORE_DIR)/luajit/lib -lluajit -lm -ldl
++	endif
++else
++	LUAJIT_LIB :=
+ endif
+ 
+ ifeq ($(DEBUG), 1)
+@@ -716,8 +736,8 @@ else
+       CFLAGS     += -MT
+       CXXFLAGS   += -MT
+ 	endif
+-      CFLAGS     += -O2 -DNDEBUG
+-      CXXFLAGS   += -O2 -DNDEBUG
++      CFLAGS     += -O3 -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -march=native -DNDEBUG
++      CXXFLAGS   += -O3 -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv -march=native -DNDEBUG
+ endif
+ 
+ ifneq ($(SANITIZER),)
+@@ -807,7 +827,40 @@ $(LIBRARY_NAME)_CFLAGS += $(COMMON_FLAGS) $(CFLAGS)
+ ${LIBRARY_NAME}_FILES = $(SOURCES_C)
+ include $(THEOS_MAKE_PATH)/library.mk
+ else
+-all: $(TARGET)
++all: $(LUAJIT_LIB) $(TARGET)
++
++LUAJIT_ZIP_URL := https://github.com/LuaJIT/LuaJIT/archive/refs/heads/v2.1.zip
++
++ifeq ($(OS),Windows_NT)
++	MKDIR_P = if not exist "$(subst /,\,$(1))" mkdir "$(subst /,\,$(1))"
++	CP      = copy /Y "$(subst /,\,$(1))" "$(subst /,\,$(2))"
++	MV_DIR  = move /Y "$(subst /,\,$(1))" "$(subst /,\,$(2))"
++	RM_F    = if exist "$(subst /,\,$(1))" del /F /Q "$(subst /,\,$(1))"
++else
++	MKDIR_P = mkdir -p $(1)
++	CP      = cp $(1) $(2)
++	MV_DIR  = mv $(1) $(2)
++	RM_F    = rm -f $(1)
++endif
++
++$(LUAJIT_LIB):
++ifeq ($(wildcard $(LUAJIT_DIR)/src/Makefile),)
++	$(call MKDIR_P,$(dir $(LUAJIT_DIR)))
++	curl -L $(LUAJIT_ZIP_URL) -o luajit.zip
++	tar -xf luajit.zip -C $(dir $(LUAJIT_DIR))
++	$(call MV_DIR,$(dir $(LUAJIT_DIR))LuaJIT-2.1,$(LUAJIT_DIR))
++	$(call RM_F,luajit.zip)
++endif
++	$(MAKE) -C $(LUAJIT_DIR)/src BUILDMODE=static CC="$(CC)" TARGET_SYS=$(if $(filter win,$(platform)),Windows,$(if $(filter osx,$(platform)),Darwin,Linux))
++	$(call MKDIR_P,$(CORE_DIR)/luajit/lib)
++	$(call MKDIR_P,$(CORE_DIR)/luajit/include)
++	$(call CP,$(LUAJIT_DIR)/src/libluajit.a,$(LUAJIT_LIB))
++	$(call CP,$(LUAJIT_DIR)/src/lauxlib.h,$(CORE_DIR)/luajit/include/)
++	$(call CP,$(LUAJIT_DIR)/src/lua.h,$(CORE_DIR)/luajit/include/)
++	$(call CP,$(LUAJIT_DIR)/src/luaconf.h,$(CORE_DIR)/luajit/include/)
++	$(call CP,$(LUAJIT_DIR)/src/luajit.h,$(CORE_DIR)/luajit/include/)
++	$(call CP,$(LUAJIT_DIR)/src/lualib.h,$(CORE_DIR)/luajit/include/)
++
+ $(TARGET): $(OBJECTS)
+ ifeq ($(STATIC_LINKING),1)
+ ifneq (,$(findstring msvc,$(platform)))
+@@ -833,4 +886,4 @@ clean:
+ endif
+ 
+ print-%:
+-	@echo '$*=$($*)'
++	@echo '$*=$($*)'
+\ No newline at end of file
+diff --git a/src/cart.c b/src/cart.c
+index cde827533..47ec6b8b6 100644
+--- a/src/cart.c
++++ b/src/cart.c
+@@ -50,8 +50,8 @@ uint8_t *MMC5BGVPage[8];
+ static uint8_t PRGIsRAM[32];	/* This page is/is not PRG RAM. */
+ 
+ /* 16 are (sort of) reserved for UNIF/iNES and 16 to map other stuff. */
+-static int CHRram[32];
+-static int PRGram[32];
++int CHRram[32];
++int PRGram[32];
+ 
+ uint8_t *PRGptr[32];
+ uint8_t *CHRptr[32];
+@@ -79,6 +79,18 @@ uint8_t geniech[3];
+ 
+ uint32_t genieaddr[3];
+ 
++// FCEUX
++int GetRomAddress(int A) {
++	uintptr_t ptr, base;
++	if (GameInfo && GameInfo->type == GIT_FDS) return -1;
++	if ((A < 0x6000) || (A > 0xFFFF)) return -1;
++	if (PRGIsRAM[A >> 11] || !Page[A >> 11] || !PRGptr[0]) return -1;
++	ptr  = (uintptr_t)Page[A >> 11] + (uintptr_t)(uint32_t)A;
++	base = (uintptr_t)PRGptr[0];
++	if (ptr < base || (ptr - base) >= (uintptr_t)PRGsize[0]) return -1;
++	return (int)(ptr - base);
++}
++
+ static INLINE void setpageptr(int s, uint32_t A, uint8_t *p, int ram) {
+ 	uint32_t AB = A >> 11;
+ 	int x;
+diff --git a/src/cart.h b/src/cart.h
+index 48269d9a0..9efdbaf25 100644
+--- a/src/cart.h
++++ b/src/cart.h
+@@ -109,6 +109,9 @@ void FCEU_OpenGenie(void);
+ void FCEU_CloseGenie(void);
+ void FCEU_KillGenie(void);
+ 
++int GetRomAddress(int addr);
++
++
+ /* Helpers for the iNES1-vs-iNES2 sizing dichotomy.
+  *
+  * iNES1 headers don't carry explicit RAM-size fields, so mappers fall
+diff --git a/src/drivers/libretro/libretro.c b/src/drivers/libretro/libretro.c
+index e9f524732..af80a4ee3 100644
+--- a/src/drivers/libretro/libretro.c
++++ b/src/drivers/libretro/libretro.c
+@@ -51,6 +51,11 @@
+ #include <psputils.h>
+ #endif
+ 
++#ifdef LUAJIT
++#include "../../luajit/l_emu.h"
++#include "../../luajit/l_input.h"
++#endif
++
+ #if defined(RENDER_GSKIT_PS2)
+ #include "libretro-common/include/libretro_gskit_ps2.h"
+ #endif
+@@ -3404,6 +3409,7 @@ static void retro_run_blit(uint8_t *gfx)
+          {
+             const uint8_t *deemp_row = XDBuf + (gfx - XBuf);
+             const bool is_nsf        = (GameInfo->type == GIT_NSF);
++            const bool check_tint    = (!is_nsf && ppu_frame_has_tint);
+             unsigned y;
+ 
+             for (y = 0; y < height; y++)
+@@ -3413,8 +3419,10 @@ static void retro_run_blit(uint8_t *gfx)
+                unsigned blocks    = width >> 3;
+                unsigned tail      = width & 7;
+                uint8_t deemp      = is_nsf ? 0 : deemp_row[0];
++               unsigned scan_y    = y + crop_overscan_v_top;
++               bool line_has_tint = check_tint && (scan_y < 240u) && ppu_frame_tint_lines[scan_y];
+ 
+-               if (!deemp && !use_raw_palette)
++               if (!deemp && !use_raw_palette && !line_has_tint)
+                {
+                   const uint32_t *pr = retro_palette;
+                   if (blocks)
+@@ -3446,7 +3454,7 @@ static void retro_run_blit(uint8_t *gfx)
+                   while (tail--)
+                      *out++ = (bpp_t)pr[*src++];
+                }
+-               else
++               else if (!line_has_tint)
+                {
+                   const uint32_t *pr = retro_palette + 256u
+                      + ((unsigned)(deemp & 0x07) << 6);
+@@ -3479,6 +3487,41 @@ static void retro_run_blit(uint8_t *gfx)
+                   while (tail--)
+                      *out++ = (bpp_t)pr[*src++ & 0x3F];
+                }
++               else
++               {
++                  const uint32_t *pr  = retro_palette + 256u;
++                  const uint8_t *dsrc = deemp_row;
++
++                  if (blocks)
++                  {
++                     unsigned i0 = ((unsigned)(dsrc[0] & 0x07) << 6) | (src[0] & 0x3F);
++                     do
++                     {
++                        uint32_t c0 = pr[i0];
++                        uint32_t c1 = pr[((unsigned)(dsrc[1] & 0x07) << 6) | (src[1] & 0x3F)];
++                        uint32_t c2 = pr[((unsigned)(dsrc[2] & 0x07) << 6) | (src[2] & 0x3F)];
++                        uint32_t c3 = pr[((unsigned)(dsrc[3] & 0x07) << 6) | (src[3] & 0x3F)];
++                        uint32_t c4 = pr[((unsigned)(dsrc[4] & 0x07) << 6) | (src[4] & 0x3F)];
++                        uint32_t c5 = pr[((unsigned)(dsrc[5] & 0x07) << 6) | (src[5] & 0x3F)];
++                        uint32_t c6 = pr[((unsigned)(dsrc[6] & 0x07) << 6) | (src[6] & 0x3F)];
++                        uint32_t c7 = pr[((unsigned)(dsrc[7] & 0x07) << 6) | (src[7] & 0x3F)];
++                        src  += 8;
++                        dsrc += 8;
++                        i0 = ((unsigned)(dsrc[0] & 0x07) << 6) | (src[0] & 0x3F);
++                        out[0] = (bpp_t)c0;
++                        out[1] = (bpp_t)c1;
++                        out[2] = (bpp_t)c2;
++                        out[3] = (bpp_t)c3;
++                        out[4] = (bpp_t)c4;
++                        out[5] = (bpp_t)c5;
++                        out[6] = (bpp_t)c6;
++                        out[7] = (bpp_t)c7;
++                        out += 8;
++                     } while (--blocks);
++                  }
++                  while (tail--)
++                     *out++ = (bpp_t)pr[((unsigned)(*dsrc++ & 0x07) << 6) | (*src++ & 0x3F)];
++               }
+ 
+                gfx       += 256;
+                deemp_row += 256;
+@@ -3501,8 +3544,46 @@ void retro_run(void)
+       check_variables(false);
+ 
+    FCEUD_UpdateInput();
++
++#ifdef LUAJIT
++   {
++      unsigned p, b;
++      for (p = 0; p < LUA_MAX_PORTS; p++)
++      {
++         uint16_t raw_mask = 0;
++         if (libretro_supports_bitmasks)
++            raw_mask = (uint16_t)input_cb(p, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
++         else
++         {
++            for (b = 0; b < 16; b++)
++            {
++               if (input_cb(p, RETRO_DEVICE_JOYPAD, 0, b))
++                  raw_mask |= (uint16_t)(1u << b);
++            }
++         }
++         lua_input.pad[p] = raw_mask;
++      }
++      {
++         uint32_t js = nes_input.JSReturn;
++         for (p = 0; p < LUA_MAX_PORTS; p++)
++         {
++            unsigned shift = p * 8;
++            uint8_t cur = (uint8_t)((js >> shift) & 0xFFu);
++            cur = (uint8_t)((cur & ~lua_input.nes_mask[p]) | lua_input.nes_override[p]);
++            js = (js & ~(0xFFu << shift)) | ((uint32_t)cur << shift);
++         }
++         nes_input.JSReturn = js;
++      }
++   }
++   lua_pre_frame_run();
++#endif
++
+    FCEUI_Emulate(&gfx, &sound, &ssize, 0);
+ 
++#ifdef LUAJIT
++   lua_post_frame_run();
++#endif
++
+ #ifdef HAVE_HDPACK
+    if (hdnes_active)
+       HDNes_FrameEnd();
+@@ -4442,6 +4523,14 @@ bool retro_load_game(const struct retro_game_info *info)
+    mmaps.num_descriptors = i;
+    environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &mmaps);
+ 
++#ifdef LUAJIT
++   {
++      const char *sys_dir = NULL;
++      environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &sys_dir);
++      RegisterLua(sys_dir);
++   }
++#endif
++
+    return true;
+ }
+ 
+@@ -4455,6 +4544,10 @@ bool retro_load_game_special(
+ 
+ void retro_unload_game(void)
+ {
++#ifdef LUAJIT
++   CloseLua();
++#endif
++
+ #ifdef HAVE_HDPACK
+    HDNes_Unload();
+    if (hd_patched_rom)
+diff --git a/src/luajit/l_cpu.c b/src/luajit/l_cpu.c
+new file mode 100644
+index 000000000..f24fe7eb4
+--- /dev/null
++++ b/src/luajit/l_cpu.c
+@@ -0,0 +1,96 @@
++#include <stdint.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <string.h>
++
++#include "l_emu.h"
++
++#include "fceu.h"
++
++#include "cart.h"
++#include "x6502.h"
++#include "x6502struct.h"
++
++#include "l_cpu.h"
++
++
++
++lua_cpu_t lua_cpu = {0};
++lua_cpu_d_t lua_cpu_d = {0};
++static int cached_run_ref = LUA_NOREF;
++
++
++// global externs needed for lua scripts
++static const lua_CoreSymbol lua_symbols[] = {
++    { "regs", &X },
++    { "run", (void*) X6502_Run_slice },
++    { "rom_addr", (void*) GetRomAddress },
++
++    { "cpu_hooks", &lua_cpu },
++    { "cpu_d", &lua_cpu_d },
++
++    { NULL, NULL }
++};
++
++
++
++void lua_X6502_init()
++{
++    cached_run_ref = LUA_NOREF;
++    memset(&lua_cpu, 0, sizeof(lua_cpu));
++    memset(&lua_cpu_d, 0, sizeof(lua_cpu_d));
++
++    lua_append_to_symbol_table(NULL, "raw_cpu", lua_symbols);
++}
++
++
++
++void lua_X6502_reset()
++{
++    cached_run_ref = LUA_NOREF;
++    memset(&lua_cpu, 0, sizeof(lua_cpu));
++    memset(&lua_cpu_d, 0, sizeof(lua_cpu_d));
++}
++
++
++
++void lua_X6502_Run()
++{
++    lua_State *L = g_lua;
++
++
++    if( !g_lua ) {
++        X6502_Run_slice(0);
++        return;
++    }
++
++
++    if (cached_run_ref == LUA_NOREF) {
++        lua_getglobal(L, "emu");
++
++        if (lua_istable(L, -1)) {
++            lua_getfield(L, -1, "cpu_run");
++
++            if (lua_isfunction(L, -1)) {
++                cached_run_ref = luaL_ref(L, LUA_REGISTRYINDEX);
++            } else {
++                lua_pop(L, 1);
++            }
++        }
++        lua_pop(L, 1);
++    }
++
++    if (cached_run_ref == LUA_NOREF) {
++        X6502_Run_slice(0);
++        return;
++    }
++
++    lua_rawgeti(L, LUA_REGISTRYINDEX, cached_run_ref);
++
++    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
++        extern void FCEUD_PrintError(const char *c);
++        FCEUD_PrintError(lua_tostring(L, -1));
++        lua_pop(L, 1);
++        X6502_Run_slice(0);
++    }
++}
+diff --git a/src/luajit/l_cpu.h b/src/luajit/l_cpu.h
+new file mode 100644
+index 000000000..480ff670f
+--- /dev/null
++++ b/src/luajit/l_cpu.h
+@@ -0,0 +1,67 @@
++#ifndef LUA_X6502_H
++#define LUA_X6502_H
++
++
++
++typedef struct _lua_cpu {
++    int flags;
++
++    uint8_t hooks[0x10000 / 8];
++} lua_cpu_t;
++
++
++
++typedef struct _lua_cpu_d {
++    uint16_t pc[1024];
++    int pc_idx;
++} lua_cpu_d_t;
++
++
++
++void lua_X6502_init();
++void lua_X6502_reset();
++void lua_X6502_Run();
++int X6502_Run_slice(int step);
++
++
++#define HOOK_PC  1
++
++#define CPU_WAIT 0x100      // 1-cycle nop
++#define CPU_FAST 0x200      // 0-cycle time
++#define CPU_SKIP 0x400      // post-hook resume
++
++extern lua_cpu_t lua_cpu;
++extern lua_cpu_d_t lua_cpu_d;
++
++FORCE_INLINE int pc_hook_break(int pc)
++{
++    int trap = lua_cpu.hooks[(uint16_t)pc >> 3] & (1u << (pc & 7));
++
++    if (unlikely(trap))
++        lua_cpu.flags |= HOOK_PC;
++
++    // Intentional: unconditional 1024-PC ring trace for post-mortem jam/crash debugging (no live debugger)
++    lua_cpu_d.pc[lua_cpu_d.pc_idx] = (uint16_t)pc;
++    lua_cpu_d.pc_idx = (lua_cpu_d.pc_idx + 1) & 1023;
++
++    return trap;
++}
++
++
++
++FORCE_INLINE int pc_wait_loop(int addr)
++{
++    (void)addr;
++    return lua_cpu.flags & CPU_WAIT;
++}
++
++
++
++FORCE_INLINE int pc_fast_loop(int addr)
++{
++    (void)addr;
++    return lua_cpu.flags & CPU_FAST;
++}
++
++
++#endif
+diff --git a/src/luajit/l_emu.c b/src/luajit/l_emu.c
+new file mode 100644
+index 000000000..1db507309
+--- /dev/null
++++ b/src/luajit/l_emu.c
+@@ -0,0 +1,245 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <stdarg.h>
++#include <string.h>
++#include <stdlib.h>
++
++#include "lua.h"
++#include "lualib.h"
++#include "lauxlib.h"
++
++#include "l_emu.h"
++
++#include "l_cpu.h"
++#include "l_input.h"
++#include "l_memory.h"
++#include "l_ppu.h"
++#include "l_state.h"
++
++
++
++static void lua_log(const char *format, ...)
++{
++    char buffer[2048];
++    va_list args;
++
++    va_start(args, format);
++    vsnprintf(buffer, sizeof(buffer), format, args);
++    va_end(args);
++
++    extern void FCEUD_Message(const char *s);
++    FCEUD_Message(buffer);
++}
++
++
++
++static void lua_warn(const char *format, ...)
++{
++    char buffer[2048];
++    va_list args;
++
++    va_start(args, format);
++    vsnprintf(buffer, sizeof(buffer), format, args);
++    va_end(args);
++
++    extern void FCEUD_PrintError(const char *c);
++    FCEUD_PrintError(buffer);
++}
++
++
++
++// ffi init functions
++typedef void (*InitFunc)(void);
++
++
++static const InitFunc lua_init_modules[] = {
++    lua_memory_init,
++    lua_ppu_init,
++    lua_X6502_init,
++    lua_input_init,
++    NULL
++};
++
++
++static void run_lua_inits(void)
++{
++    for (int i = 0; lua_init_modules[i] != NULL; i++) {
++        lua_init_modules[i]();
++    }
++}
++
++
++// Global Lua State pointer
++lua_State *g_lua = NULL;
++static int cached_pre_frame_ref  = LUA_NOREF;
++static int cached_post_frame_ref = LUA_NOREF;
++
++
++void lua_append_to_symbol_table(lua_State *L, const char *table_name, const lua_CoreSymbol *symbols)
++{
++    if( L == NULL )
++        L = g_lua;
++
++
++    lua_getglobal(L, table_name);
++
++
++    // If it doesn't exist, create it
++    if (lua_isnil(L, -1)) {
++        lua_pop(L, 1);       // Pop the nil
++
++        lua_newtable(L);
++        lua_pushvalue(L, -1); // Duplicate for setglobal
++        lua_setglobal(L, table_name);
++    }
++
++
++    for (int i = 0; symbols[i].name != NULL; i++) {
++        lua_pushlightuserdata(L, symbols[i].ptr);
++        lua_setfield(L, -2, symbols[i].name);      // Pops pointer, saves to table
++    }
++
++
++    // Clean up the stack by popping the table when done (getglobal)
++    lua_pop(L, 1);
++}
++
++
++
++static int lua_panic(lua_State *L)
++{
++    const char *msg = lua_tostring(L, -1);
++
++    // Log the actual crash message so modders know exactly what broke
++    printf("FATAL LUA PANIC: %s\n", msg ? msg : "unknown error");
++
++    // Instead of crashing, gracefully terminate the process or return an exit code
++    exit(1);
++
++    return 0;
++}
++
++
++
++void CloseLua(void)
++{
++    lua_X6502_reset();
++    lua_input_reset();
++    lua_state_reset();
++    cached_pre_frame_ref  = LUA_NOREF;
++    cached_post_frame_ref  = LUA_NOREF;
++
++    if (g_lua) {
++        lua_close(g_lua);
++        g_lua = NULL;
++    }
++}
++
++
++
++void RegisterLua(const char *base_dir)
++{
++    char init_path[1024];
++    const char *root = (base_dir && base_dir[0]) ? base_dir : ".";
++
++    CloseLua();
++
++    lua_State *L = luaL_newstate();
++
++    if (!L) {
++        lua_warn("Failed to initialize LuaJIT state.\n");
++        return;
++    }
++
++    g_lua = L;
++
++
++    luaL_openlibs(L);
++
++
++    // atomic crash handler
++    lua_atpanic(L, lua_panic);
++
++
++    run_lua_inits();
++
++    lua_newtable(L);
++    lua_pushstring(L, "nes");
++    lua_setfield(L, -2, "platform");
++    lua_pushstring(L, "fceumm");
++    lua_setfield(L, -2, "core");
++    lua_setglobal(L, "raw_system");
++
++    lua_getglobal(L, "package");
++    lua_getfield(L, -1, "path");
++    lua_pushfstring(L, "%s/luajit/?.lua;%s/luajit/?/init.lua;./luajit/?.lua;./luajit/?/init.lua;./?.lua;./?/init.lua;%s",
++                    root, root, lua_tostring(L, -1));
++    lua_setfield(L, -3, "path");
++    lua_pop(L, 2);
++
++    snprintf(init_path, sizeof(init_path), "%s/luajit/_init.lua", root);
++    if (luaL_loadfile(L, init_path) != LUA_OK &&
++            luaL_loadfile(L, "luajit/_init.lua") != LUA_OK &&
++            luaL_loadfile(L, "_init.lua") != LUA_OK) {
++        printf("Syntax Error: %s\n", lua_tostring(L, -1));
++        lua_pop(L, 1);
++
++        lua_close(L);
++        g_lua = NULL;
++        return;
++    } else {
++        // Use a strict, protected lua_pcall with an explicit error handler if desired
++        // (Passing 0 arguments, LUA_MULTRET results, and 0 for no custom msgh)
++        int status = lua_pcall(L, 0, LUA_MULTRET, 0);
++        if (status != LUA_OK) {
++            lua_warn("Lua error: %s\n", lua_tostring(L, -1));
++            //lua_pop(L, 1);  // close wipes anyway
++
++            lua_close(L);
++            g_lua = NULL;
++            return;
++        }
++    }
++
++
++    lua_log("Lua state initialized successfully.\n");
++}
++
++
++static void run_emu_frame_cb(lua_State *L, const char *field_name, int *cached_ref)
++{
++    if (!L) return;
++
++    if (*cached_ref == LUA_NOREF) {
++        lua_getglobal(L, "emu");
++
++        if (lua_istable(L, -1)) {
++            lua_getfield(L, -1, field_name);
++
++            if (lua_isfunction(L, -1)) {
++                *cached_ref = luaL_ref(L, LUA_REGISTRYINDEX);
++            } else {
++                lua_pop(L, 1);
++            }
++        }
++        lua_pop(L, 1);
++    }
++
++    if (*cached_ref == LUA_NOREF) return;
++
++    lua_rawgeti(L, LUA_REGISTRYINDEX, *cached_ref);
++
++    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
++        lua_pop(L, 1);
++    }
++}
++
++void lua_pre_frame_run(void)
++{
++    run_emu_frame_cb(g_lua, "pre_frame_run", &cached_pre_frame_ref);
++}
++
++void lua_post_frame_run(void)
++{
++    run_emu_frame_cb(g_lua, "post_frame_run", &cached_post_frame_ref);
++}
+diff --git a/src/luajit/l_emu.h b/src/luajit/l_emu.h
+new file mode 100644
+index 000000000..bce10af13
+--- /dev/null
++++ b/src/luajit/l_emu.h
+@@ -0,0 +1,53 @@
++#ifndef _LUA_EMU_H
++#define _LUA_EMU_H
++
++
++#include "lua.h"
++#include "lauxlib.h"
++
++
++#if defined(__GNUC__) || defined(__clang__)
++#define likely(x)       __builtin_expect(!!(x), 1)
++#define unlikely(x)     __builtin_expect(!!(x), 0)
++#else
++#define likely(x)       (x)
++#define unlikely(x)     (x)
++#endif
++
++
++
++#ifndef FORCE_INLINE
++#if defined(_MSC_VER)
++/* MSVC Specific */
++#define FORCE_INLINE __forceinline
++#elif defined(__clang__) || defined(__GNUC__)
++/* Clang and GCC Specific (using __inline__ for strict ANSI C) */
++#define FORCE_INLINE static __inline__ __attribute__((__always_inline__))
++#else
++/* Fallback for other compilers */
++#define FORCE_INLINE static __inline__
++#endif
++#endif
++
++
++
++typedef struct {
++    const char *name;
++    void *ptr;
++} lua_CoreSymbol;
++
++
++
++extern void RegisterLua(const char *base_dir);
++extern void CloseLua(void);
++extern void lua_pre_frame_run(void);
++extern void lua_post_frame_run(void);
++
++
++extern lua_State *g_lua;
++
++
++extern void lua_append_to_symbol_table(lua_State *L, const char *table_name, const lua_CoreSymbol *symbols);
++
++
++#endif
+diff --git a/src/luajit/l_input.c b/src/luajit/l_input.c
+new file mode 100644
+index 000000000..1a5b5e727
+--- /dev/null
++++ b/src/luajit/l_input.c
+@@ -0,0 +1,25 @@
++#include <stdint.h>
++#include <string.h>
++
++#include "l_emu.h"
++#include "l_input.h"
++
++lua_input_t lua_input = {0};
++
++static const lua_CoreSymbol lua_symbols[] = {
++    { "pad",          lua_input.pad },
++    { "nes_override", lua_input.nes_override },
++    { "nes_mask",     lua_input.nes_mask },
++    { NULL, NULL }
++};
++
++void lua_input_init(void)
++{
++    memset(&lua_input, 0, sizeof(lua_input));
++    lua_append_to_symbol_table(NULL, "raw_input", lua_symbols);
++}
++
++void lua_input_reset(void)
++{
++    memset(&lua_input, 0, sizeof(lua_input));
++}
+diff --git a/src/luajit/l_input.h b/src/luajit/l_input.h
+new file mode 100644
+index 000000000..65fec91a6
+--- /dev/null
++++ b/src/luajit/l_input.h
+@@ -0,0 +1,19 @@
++#ifndef LUA_INPUT_H
++#define LUA_INPUT_H
++
++#include <stdint.h>
++
++#define LUA_MAX_PORTS 4
++
++typedef struct _lua_input {
++    uint16_t pad[LUA_MAX_PORTS];
++    uint8_t nes_override[LUA_MAX_PORTS];
++    uint8_t nes_mask[LUA_MAX_PORTS];
++} lua_input_t;
++
++extern lua_input_t lua_input;
++
++void lua_input_init(void);
++void lua_input_reset(void);
++
++#endif
+diff --git a/src/luajit/l_memory.c b/src/luajit/l_memory.c
+new file mode 100644
+index 000000000..033047ae9
+--- /dev/null
++++ b/src/luajit/l_memory.c
+@@ -0,0 +1,109 @@
++#include <stdint.h>
++#include <stdbool.h>
++#include <stdio.h>
++
++#include "l_emu.h"
++#include "l_memory.h"
++
++#include "fceu.h"
++#include "fceu-types.h"
++
++#include "cart.h"
++#include "cheat.h"
++
++
++
++extern int CHRram[32];
++extern int PRGram[32];
++
++
++enum {
++    SYM_RAM,
++    SYM_ROM,
++    SYM_WRAM,
++    SYM_EXRAM,
++    SYM_CHR,
++    SYM_CHRRAM,
++    SYM_READ,
++    SYM_WRITE,
++    SYM_ROMSIZE,
++    SYM_WRAMSIZE,
++    SYM_CHRSIZE,
++    SYM_CHRRAMSIZE,
++    SYM_COUNT   // Automatically tracks the size
++};
++
++
++
++// global externs needed for lua scripts
++static lua_CoreSymbol lua_symbols[] = {
++    [SYM_RAM]       = { "ram", NULL },      // 0x800
++    [SYM_ROM]       = { "rom", NULL },
++    [SYM_WRAM]      = { "wram", NULL },
++    [SYM_EXRAM]     = { "exram", NULL },
++
++    [SYM_CHR]       = { "chr", NULL },      // slot 0 = rom or ram
++    [SYM_CHRRAM]    = { "chrram", NULL },   // slot 0x10 = ram
++    [SYM_ROMSIZE]       = { "romsize", NULL },
++    [SYM_WRAMSIZE]      = { "wramsize", NULL },
++    [SYM_CHRSIZE]       = { "chrsize", NULL },
++    [SYM_CHRRAMSIZE]    = { "chrramsize", NULL },
++
++    [SYM_READ]      = { "read", NULL },     // memory map
++    [SYM_WRITE]     = { "write", NULL },
++};
++
++
++
++// Calculate the page indices (Address >> 10)
++#define PAGE_5C00 (0x5C00 >> 10) // Page 23
++#define PAGE_6000 (0x6000 >> 10) // Page 24
++#define PAGE_7000 (0x7000 >> 10) // Page 28
++
++static uint32_t lua_wram_size = 0;
++
++
++void lua_memory_init()
++{
++    for (int i = 0; i < SYM_COUNT; i++) {
++        lua_symbols[i].ptr = NULL;
++    }
++
++
++    lua_symbols[SYM_RAM].ptr = RAM;
++    lua_symbols[SYM_ROM].ptr = PRGptr[0];
++    lua_symbols[SYM_ROMSIZE].ptr = &PRGsize[0];
++
++    lua_wram_size = 0;
++
++    if( MMapPtrs[PAGE_6000] ) {
++        lua_symbols[SYM_WRAM].ptr = MMapPtrs[PAGE_6000];  // Normal WRAM mapped at 0x6000
++        lua_wram_size = 0x2000;
++    } else if( MMapPtrs[PAGE_7000] ) {
++        lua_symbols[SYM_WRAM].ptr = MMapPtrs[PAGE_7000];    // MMC6 RAM mapped at 0x7000
++        lua_wram_size = 0x1000;
++    }
++    lua_symbols[SYM_WRAMSIZE].ptr = &lua_wram_size;
++
++    lua_symbols[SYM_EXRAM].ptr = MMapPtrs[PAGE_5C00];   // MMC5 ExRAM mapped at 0x5C00
++
++
++    lua_symbols[SYM_CHR].ptr = CHRptr[0];   // default chr-rom or chr-ram [25%]
++    lua_symbols[SYM_CHRSIZE].ptr = &CHRsize[0];
++
++
++    if( CHRram[0] ) {
++        lua_symbols[SYM_CHRRAM].ptr = CHRptr[0];    // alias mirror
++        lua_symbols[SYM_CHRRAMSIZE].ptr = &CHRsize[0];
++    } else {
++        lua_symbols[SYM_CHRRAM].ptr = CHRptr[0x10];     // secondary chip
++        lua_symbols[SYM_CHRRAMSIZE].ptr = &CHRsize[0x10];
++    }
++
++
++    lua_symbols[SYM_READ].ptr = ARead;
++    lua_symbols[SYM_WRITE].ptr = BWrite;
++
++
++    lua_append_to_symbol_table(NULL, "raw_memory", lua_symbols);
++}
+diff --git a/src/luajit/l_memory.h b/src/luajit/l_memory.h
+new file mode 100644
+index 000000000..51bb0d4d9
+--- /dev/null
++++ b/src/luajit/l_memory.h
+@@ -0,0 +1,8 @@
++#ifndef LUA_MEMORY_H
++#define LUA_MEMORY_H
++
++
++void lua_memory_init();
++
++
++#endif
+diff --git a/src/luajit/l_ppu.c b/src/luajit/l_ppu.c
+new file mode 100644
+index 000000000..ec70a0c36
+--- /dev/null
++++ b/src/luajit/l_ppu.c
+@@ -0,0 +1,60 @@
++#include <stdint.h>
++#include <stdbool.h>
++#include <stdio.h>
++
++#include "l_emu.h"
++#include "l_ppu.h"
++
++#include "fceu.h"
++#include "cart.h"
++#include "ppu.h"
++
++
++
++// PPU.c
++extern uint8_t PALRAM[0x20], SPRAM[0x100], SPRBUF[0x100];
++extern uint8_t vtoggle;
++extern uint8_t XOffset;
++extern uint32_t TempAddr, RefreshAddr;
++
++
++/*
++uint8_t *vnapage[4];    == nt0, nt1, mmc5 exram, mmc5 fill
++MMC5Hack / MMC5HackExNTARAMPtr == bypass
++    Line  138: #define MMC5SPRVRAMADR(V)   &MMC5SPRVPage[(V) >> 10][(V)]
++    Line  139: #define VRAMADR(V)          &VPage[(V) >> 10][(V)]
++
++
++cart.h
++uint8 *Page[32], *VPage[8]; alongside uint8 **VPageR = VPage;
++*/
++
++
++// global externs needed for lua scripts
++static lua_CoreSymbol lua_symbols[] = {
++    //{ "scanline", &scanline },    /* it has a -16 pixel bias and will report incorrectly, don't use */
++    { "vtoggle", &vtoggle },
++    { "xofs", &XOffset },
++    { "tempaddr", &TempAddr },
++    { "refreshaddr", &RefreshAddr },
++
++    { "regs", &PPU },           // 4
++    { "ntaram", &NTARAM },      // 0x800
++    { "palram", &PALRAM },      // 0x20
++    { "spram", &SPRAM },        // 0x100
++
++    { "ntpage", &vnapage },     // 4
++    { "chrpage", &VPage },      // 8
++
++    { "getcycle", (void*) PPU_GetCycle },
++    { "getscanline", (void*) PPU_GetScanline },
++
++    { NULL, NULL }
++};
++
++
++
++void lua_ppu_init()
++{
++    lua_append_to_symbol_table(NULL, "raw_ppu", lua_symbols);
++}
+diff --git a/src/luajit/l_ppu.h b/src/luajit/l_ppu.h
+new file mode 100644
+index 000000000..43d3e3949
+--- /dev/null
++++ b/src/luajit/l_ppu.h
+@@ -0,0 +1,8 @@
++#ifndef LUA_PPU_H
++#define LUA_PPU_H
++
++
++void lua_ppu_init();
++
++
++#endif
+diff --git a/src/luajit/l_state.c b/src/luajit/l_state.c
+new file mode 100644
+index 000000000..87aeee6b9
+--- /dev/null
++++ b/src/luajit/l_state.c
+@@ -0,0 +1,60 @@
++#include <stdint.h>
++#include <stdbool.h>
++#include <stdio.h>
++
++#include "l_emu.h"
++#include "l_state.h"
++
++
++static int cached_load_ref = LUA_NOREF;
++static int cached_save_ref = LUA_NOREF;
++
++
++void lua_state_reset(void)
++{
++    cached_load_ref = LUA_NOREF;
++    cached_save_ref = LUA_NOREF;
++}
++
++
++static void run_emu_state_cb(lua_State *L, const char *field_name, int *cached_ref)
++{
++    if (!L) return;
++
++    // globals tend to decouple across lua files - cache it instead
++    if (*cached_ref == LUA_NOREF) {
++        lua_getglobal(L, "emu");
++
++        if (lua_istable(L, -1)) {
++            lua_getfield(L, -1, field_name);
++
++            if (lua_isfunction(L, -1)) {
++                // Pin it in the registry so the GC can't move it,
++                *cached_ref = luaL_ref(L, LUA_REGISTRYINDEX);
++            } else {
++                lua_pop(L, 1); // pop non-function
++            }
++        }
++        lua_pop(L, 1); // pop emu table
++    }
++
++    if (*cached_ref == LUA_NOREF) return;
++
++    lua_rawgeti(L, LUA_REGISTRYINDEX, *cached_ref); // O(1) direct array access
++
++    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
++        lua_pop(L, 1);
++    }
++}
++
++
++void lua_load_state(void)
++{
++    run_emu_state_cb(g_lua, "loadstate_run", &cached_load_ref);
++}
++
++
++void lua_save_state(void)
++{
++    run_emu_state_cb(g_lua, "savestate_run", &cached_save_ref);
++}
+diff --git a/src/luajit/l_state.h b/src/luajit/l_state.h
+new file mode 100644
+index 000000000..cba55c658
+--- /dev/null
++++ b/src/luajit/l_state.h
+@@ -0,0 +1,10 @@
++#ifndef LUA_STATE_H
++#define LUA_STATE_H
++
++
++void lua_state_reset(void);
++void lua_load_state(void);
++void lua_save_state(void);
++
++
++#endif
+diff --git a/src/ppu.c b/src/ppu.c
+index d9a9fd7bf..5a487f33a 100644
+--- a/src/ppu.c
++++ b/src/ppu.c
+@@ -61,7 +61,7 @@ static void FASTAPASS(1) RefreshLine(int lastpixel);
+ static void RefreshSprites(void);
+ static void CopySprites(uint8_t *target);
+ 
+-static void Fixit1(void);
++static void IncYScroll(void);
+ static uint32_t ppulut1[256];
+ static uint32_t ppulut2[256];
+ static uint32_t ppulut3[128];
+@@ -148,6 +148,29 @@ static uint8_t * MMC5BGVRAMADR(uint32_t V) {
+ 	} else return &MMC5BGVPage[(V) >> 10][(V)];
+ }
+ 
++#define PAL(c)  ((c) + cc)
++
++#define GETLASTPIXEL    (PAL ? ((timestamp * 48 - linestartts) / 15) : ((timestamp * 48 - linestartts) >> 4))
++
++static uint8_t *Pline, *Plinef;
++static int firsttile;
++static int linestartts;
++static int tofix = 0;
++
++typedef struct {
++	uint16_t dot;
++	uint8_t ppu1;
++	uint8_t pad;
++} PPU1TintEvent;
++
++/* At most ~29 4-cycle CPU writes fit in a 114-cycle scanline. */
++#define MAX_TINT_EVENTS 32
++static PPU1TintEvent tint_queue[MAX_TINT_EVENTS];
++static int tint_count = 0;
++static uint8_t tint_line_start_ppu1 = 0;
++uint8_t ppu_frame_tint_lines[240];
++uint8_t ppu_frame_has_tint = 0;
++
+ /* Sprite 0 on the current line, until its hit is found (0x100: none). */
+ static int32_t sphitx;
+ static uint8_t sphitdata;
+@@ -255,7 +278,27 @@ static DECLFW(B2000) {
+ }
+ 
+ static DECLFW(B2001) {
+-	FCEUPPU_LineUpdate();
++	uint8_t changed = PPU[1] ^ V;
++
++	if (changed & 0x1E)
++		FCEUPPU_LineUpdate();
++
++	if (changed & 0xE1) {
++		int dot = GETLASTPIXEL - 16;
++		if (dot < 0)
++			dot = 0;
++
++		if (dot < 256) {
++			if (tint_count > 0 && tint_queue[tint_count - 1].dot == (uint16_t)dot)
++				tint_queue[tint_count - 1].ppu1 = V;
++			else if (tint_count < MAX_TINT_EVENTS) {
++				tint_queue[tint_count].dot = (uint16_t)dot;
++				tint_queue[tint_count].ppu1 = V;
++				tint_count++;
++			}
++		}
++	}
++
+ 	PPUGenLatch = V;
+ 	PPU[1] = V;
+ 	if (V & 0xE0)
+@@ -362,15 +405,6 @@ static DECLFW(B4014) {
+ 		X6502_DMW(0x2004, X6502_DMR(t + x));
+ }
+ 
+-#define PAL(c)  ((c) + cc)
+-
+-#define GETLASTPIXEL    (PAL ? ((timestamp * 48 - linestartts) / 15) : ((timestamp * 48 - linestartts) >> 4))
+-
+-static uint8_t *Pline, *Plinef;
+-static int firsttile;
+-static int linestartts;
+-static int tofix = 0;
+-
+ static void ResetRL(uint8_t *target) {
+ 	memset(target, 0xFF, 256);
+ 	if (InputScanlineHook)
+@@ -379,6 +413,8 @@ static void ResetRL(uint8_t *target) {
+ 	Pline = target;
+ 	firsttile = 0;
+ 	linestartts = x6502_count_base;
++	tint_line_start_ppu1 = PPU[1];
++	tint_count = 0;
+ 	tofix = 0;
+ 	FCEUPPU_LineUpdate();
+ 	tofix = 1;
+@@ -413,7 +449,7 @@ static void CheckSpriteHit(int p);
+ static void EndRL(void) {
+ 	RefreshLine(272);
+ 	if (tofix)
+-		Fixit1();
++		IncYScroll();
+ 	CheckSpriteHit(272);
+ 	Pline = 0;
+ }
+@@ -490,7 +526,7 @@ static void FASTAPASS(1) RefreshLine(int lastpixel) {
+ 
+ 		#define TOFIXNUM (272 - 0x4)
+ 		if (lastpixel >= TOFIXNUM && tofix) {
+-			Fixit1();
++			IncYScroll();
+ 			tofix = 0;
+ 		}
+ 
+@@ -613,7 +649,7 @@ static void FASTAPASS(1) RefreshLine(int lastpixel) {
+ 	}
+ 
+ 	if (lastpixel >= TOFIXNUM && tofix) {
+-		Fixit1();
++		IncYScroll();
+ 		tofix = 0;
+ 	}
+ 
+@@ -627,7 +663,7 @@ static void FASTAPASS(1) RefreshLine(int lastpixel) {
+ 	firsttile = lasttile;
+ }
+ 
+-static INLINE void Fixit2(void) {
++static INLINE void CopyHScroll(void) {
+ 	if (ScreenON || SpriteON) {
+ 		uint32_t rad = RefreshAddr;
+ 		rad &= 0xFBE0;
+@@ -636,7 +672,7 @@ static INLINE void Fixit2(void) {
+ 	}
+ }
+ 
+-static void Fixit1(void) {
++static void IncYScroll(void) {
+ 	if (ScreenON || SpriteON) {
+ 		uint32_t rad = RefreshAddr;
+ 
+@@ -654,6 +690,55 @@ static void Fixit1(void) {
+ 	}
+ }
+ 
++static void ApplyTintSpan(uint8_t *target, uint8_t *dtarget, int x0, int x1, uint8_t ppu1)
++{
++	uint32_t and_mask = 0xFFFFFFFFu;
++	uint32_t or_mask;
++	uint8_t b_and;
++	uint8_t b_or;
++	uint8_t emph = ppu1 >> 5;
++	int x = x0;
++	int aligned_start;
++	int aligned_end;
++
++	if ((ScreenON || SpriteON) && (ppu1 & 0x01))
++		and_mask = 0x30303030u;
++
++	if (emph == 0x7) {
++		and_mask &= 0x3f3f3f3fu;
++		or_mask   = 0xc0c0c0c0u;
++	} else if (ppu1 & 0xE0) {
++		or_mask   = 0x40404040u;
++	} else {
++		and_mask &= 0x3f3f3f3fu;
++		or_mask   = 0x80808080u;
++	}
++
++	b_and = (uint8_t)and_mask;
++	b_or  = (uint8_t)or_mask;
++
++	aligned_start = (x0 + 3) & ~3;
++	aligned_end   = x1 & ~3;
++
++	if (aligned_start >= aligned_end) {
++		for (; x < x1; x++)
++			target[x] = (target[x] & b_and) | b_or;
++	} else {
++		for (; x < aligned_start; x++)
++			target[x] = (target[x] & b_and) | b_or;
++		for (; x < aligned_end; x += 4) {
++			uint32_t w;
++			memcpy(&w, target + x, 4);
++			w = (w & and_mask) | or_mask;
++			memcpy(target + x, &w, 4);
++		}
++		for (; x < x1; x++)
++			target[x] = (target[x] & b_and) | b_or;
++	}
++
++	memset(dtarget + x0, emph, x1 - x0);
++}
++
+ void MMC5_hb(int);		/* Ugh ugh ugh. */
+ static void DoLine(void)
+ {
+@@ -703,8 +788,16 @@ static void DoLine(void)
+ 	if (SpriteON)
+ 		CopySprites(target);
+ 
++	if (scanline < 240)
++	{
++		ppu_frame_tint_lines[scanline] = (uint8_t)(tint_count > 0);
++		if (tint_count > 0)
++			ppu_frame_has_tint = 1;
++	}
++	
+ 	/* One pass over the line: greyscale (while rendering), then the
+ 	 * palette bank bits the line's emphasis selects. */
++	if (!tint_count)
+ 	{
+ 		uint32_t and_mask = 0xFFFFFFFFu;
+ 		uint32_t or_mask;
+@@ -726,10 +819,28 @@ static void DoLine(void)
+ 			w = (w & and_mask) | or_mask;
+ 			memcpy(target + x, &w, 4);
+ 		}
++		
++		/* The line's colour emphasis, one byte per pixel. */
++		memset(dtarget, PPU[1] >> 5, 256);
++	}
++    else
++    {
++		int cur_x = 0;
++		uint8_t cur_ppu1 = tint_line_start_ppu1;
++		int i;
++
++		for (i = 0; i <= tint_count; i++)
++        {
++			int next_x = (i < tint_count) ? tint_queue[i].dot : 256;
++			if (next_x > cur_x)
++            {
++				ApplyTintSpan(target, dtarget, cur_x, next_x, cur_ppu1);
++				cur_x = next_x;
++			}
++			if (i < tint_count)
++				cur_ppu1 = tint_queue[i].ppu1;
++		}
+ 	}
+-
+-	/* The line's colour emphasis, one byte per pixel. */
+-	memset(dtarget, PPU[1] >> 5, 256);
+ 
+     sphitx = 0x100;
+ 
+@@ -737,15 +848,15 @@ static void DoLine(void)
+ 		FetchSpriteData();
+ 
+ 	if (GameHBIRQHook && (ScreenON || SpriteON) && ((PPU[0] & 0x38) != 0x18)) {
+-		X6502_Run(6);
+-		Fixit2();
+-		X6502_Run(4);
++		X6502_Run(1);
++		CopyHScroll();	/* dot 257 */
++		X6502_Run(9);	/* dot 266 = MMC3 */
+ 		GameHBIRQHook();
+ 		X6502_Run(85 - 16 - 10);
+ 	} else {
+-		X6502_Run(6);	/* Tried 65, caused problems with Slalom(maybe others) */
+-		Fixit2();
+-		X6502_Run(85 - 6 - 16);
++		X6502_Run(1);
++		CopyHScroll();	/* dot 257 */
++		X6502_Run(85 - 1 - 16);
+ 
+ 		/* A semi-hack for Star Trek: 25th Anniversary */
+ 		if (GameHBIRQHook && (ScreenON || SpriteON) && ((PPU[0] & 0x38) != 0x18))
+@@ -1216,6 +1327,8 @@ void FCEUPPU_Reset(void) {
+ 	vtoggle = 0;
+ 	ppudead = 2;
+ 	kook = 0;
++	ppu_frame_has_tint = 0;
++	memset(ppu_frame_tint_lines, 0, sizeof(ppu_frame_tint_lines));
+ }
+ 
+ void FCEUPPU_Power(void) {
+@@ -1317,6 +1430,10 @@ int FCEUPPU_Loop(int skip) {
+ 			int x, max, maxref;
+ 
+ 			deemp = PPU[1] >> 5;
++			if (ppu_frame_has_tint) {
++				ppu_frame_has_tint = 0;
++				memset(ppu_frame_tint_lines, 0, sizeof(ppu_frame_tint_lines));
++			}
+ 
+          /* manual samples can't play correctly with overclocking */
+ 			if (DMC_7bit && skip_7bit_overclocking)
+@@ -1384,3 +1501,21 @@ void FCEUPPU_SaveState(void) {
+ 	TempAddrT = TempAddr;
+ 	RefreshAddrT = RefreshAddr;
+ }
++
++int PPU_GetCycle(void) {
++	int dot = GETLASTPIXEL - 16;
++	if (dot < 0)
++		dot += 341;
++	return dot;
++}
++
++int PPU_GetScanline(void) {
++	int dot = GETLASTPIXEL - 16;
++	int sl = scanline;
++	if (dot < 0) {
++		sl--;
++		if (sl < 0)
++			sl = (int)totalscanlines - 1; /* wraps scanline 0 dot -16..-1 to pre-render line */
++	}
++	return sl;
++}
+diff --git a/src/ppu.h b/src/ppu.h
+index 6b9533e1d..dbf25d5ea 100644
+--- a/src/ppu.h
++++ b/src/ppu.h
+@@ -23,4 +23,10 @@ void FCEUPPU_LoadState(int version);
+ extern int scanline;
+ extern uint8_t PPU[4];
+ 
++extern uint8_t ppu_frame_has_tint;
++extern uint8_t ppu_frame_tint_lines[240];
++
++extern int PPU_GetCycle(void);
++extern int PPU_GetScanline(void);
++
+ #endif
+diff --git a/src/pputile.h b/src/pputile.h
+index 9e1d05d74..db68ffd8b 100644
+--- a/src/pputile.h
++++ b/src/pputile.h
+@@ -26,7 +26,7 @@ if (X1 >= 2) {
+ 
+ 	pixdata |= ppulut3[XOffset | (atlatch << 3)];
+ 
+-	{
++    {
+ 		/* All eight pens are fetched before any store: P may alias
+ 		 * PALRAM (both uint8_t), so interleaving would serialise each
+ 		 * load behind the previous store. */
+diff --git a/src/state.c b/src/state.c
+index 6e42b231f..89d29dfd3 100644
+--- a/src/state.c
++++ b/src/state.c
+@@ -41,6 +41,10 @@
+ #include "ppu.h"
+ #include "video.h"
+ 
++#ifdef LUAJIT
++#include "luajit/l_state.h"
++#endif
++
+ /* Cursor over the caller's buffer: the frontend's savestate buffer is
+  * read and written in place, and the cursor lives on the caller's
+  * stack. With buf NULL nothing is stored and pos counts the bytes a
+@@ -554,6 +558,11 @@ size_t FCEUSS_Save_Mem(void *buf, size_t size)
+    uint8_t header[16] = {0};
+    int x;
+ 
++#ifdef LUAJIT
++   if (buf)
++      lua_save_state();
++#endif
++
+    ss.buf  = (uint8_t*)buf;
+    ss.size = buf ? size : 0;
+    ss.pos  = 0;
+@@ -689,6 +698,10 @@ int FCEUSS_Load_Mem(const void *buf, size_t size)
+       if (state_host_chunk[x] && !state_host_chunk_seen[x])
+          state_host_chunk[x]->absent();
+ 
++#ifdef LUAJIT
++   lua_load_state();
++#endif
++
+    return 1;
+ }
+ 
+@@ -734,4 +747,3 @@ void AddExState(void *v, uint32_t s, int type, char *desc)
+ void FCEU_DrawSaveStates(uint8_t *XBuf)
+ {
+ }
+-
+diff --git a/src/state.h b/src/state.h
+index 86cdde4b2..84a484729 100644
+--- a/src/state.h
++++ b/src/state.h
+@@ -92,4 +92,4 @@ void AddExState(void *v, uint32_t s, int type, char *desc);
+ 
+ void FCEU_DrawSaveStates(uint8_t *XBuf);
+ 
+-#endif
++#endif
+\ No newline at end of file
+diff --git a/src/x6502.c b/src/x6502.c
+index bf3dd62a6..e8052d4b6 100644
+--- a/src/x6502.c
++++ b/src/x6502.c
+@@ -26,6 +26,11 @@
+ #include "fceu.h"
+ #include "sound.h"
+ 
++#ifdef LUAJIT
++#include "luajit/l_emu.h"
++#include "luajit/l_cpu.h"
++#endif
++
+ X6502 X;
+ 
+ uint32_t timestamp;
+@@ -423,40 +428,44 @@ void X6502_LoadState(void) {
+ 
+ void X6502_Run(int32_t cycles)
+ {
++	if (PAL)
++		cycles *= 15;	/* 15*4=60 */
++	else
++		cycles *= 16;	/* 16*4=64 */
++
++	x6502_count_base = (int32_t)((uint32_t)x6502_count_base + (uint32_t)cycles);
++
++#ifdef LUAJIT
++	if( likely(g_lua) )
++		lua_X6502_Run();
++	else {
++		X6502_Run_slice(0);
++	}
++}
++
++int X6502_Run_slice(int step) {
++#endif
+ 	#define RdRAM RdRAMFast
+ 	#define WrRAM WrRAMFast
+ 	#define RdMem RdMemNorm
+ 	#define WrMem WrMemNorm
+ 
+-	#if (defined(C80x86) && defined(__GNUC__))
+-	/* Gives a nice little speed boost. */
+-	register uint16_t pbackus asm ("edi");
+-	#else
+-	uint16_t pbackus;
+-	#endif
+ 	/* overclocked only changes between runs; a local stays in a register
+ 	 * across the handler calls the global has to be reloaded after. */
+ 	const unsigned run_overclocked = overclocked;
++
+ 	/* timestamp at the last opcode fetch, and where the run ends:
+ 	 * X.count > 0 while timestamp < end_ts. */
+ 	uint32_t hook_ts = x6502_hook_ts;
+-	int32_t end_ts;
++	int32_t end_ts = x6502_count_base > 0 ? (x6502_count_base - 1) / 48 + 1 : 0;
+ 
+ 	#undef ADDCYC
+ 	#define ADDCYC(x) ADDCYC_OC(x, run_overclocked)
+ 
+-	pbackus = _PC;
+-
+-	#undef _PC
+-	#define _PC pbackus
+-
+-	if (PAL)
+-		cycles *= 15;	/* 15*4=60 */
+-	else
+-		cycles *= 16;	/* 16*4=64 */
+ 
+-	x6502_count_base = (int32_t)((uint32_t)x6502_count_base + (uint32_t)cycles);
+-	end_ts = x6502_count_base > 0 ? (x6502_count_base - 1) / 48 + 1 : 0;
++#ifdef LUAJIT
++	if( unlikely(step) ) goto lua_step;
++#endif
+ 
+ 	while ((int32_t)timestamp < end_ts) {
+ 		int32_t temp;
+@@ -497,44 +506,84 @@ void X6502_Run(int32_t cycles)
+ 			_IRQlow &= ~(FCEU_IQTEMP);
+ 			if ((int32_t)timestamp >= end_ts) {
+ 				_PI = _P;
+-				X.PC = pbackus;
+ 				x6502_hook_ts = hook_ts;
++#ifdef LUAJIT
++				return 1;
++#else
+ 				return;
+-			}	/* Should increase accuracy without a
+-				 * major speed hit.
+-				 */
++#endif
++			}
+ 		}
+ 
++#ifdef LUAJIT
++		/* pre-detour hook */
++		if( unlikely(pc_hook_break(_PC)) ) {
++			x6502_hook_ts = hook_ts;
++			return 0;
++		}
++
++
++lua_step:
++		if( unlikely(pc_wait_loop(_PC)) ) {
++			lua_cpu.flags &= ~CPU_WAIT;
++			_PI = _P;
++			ADDCYC(1);
++
++			temp = (int32_t)(timestamp - hook_ts);
++			hook_ts = timestamp;
++
++			if (MapIRQHook) MapIRQHook(temp);
++			if (!run_overclocked)
++				FCEU_SoundCPUHook(temp);
++
++			x6502_hook_ts = hook_ts;
++			return 0;
++		}
++#endif
++
+ 		_PI = _P;
+ 		b1 = RdMem(_PC);
+ 
++
++#ifdef LUAJIT
++		/* 0-cycle fastrom */
++		if( !unlikely(pc_fast_loop(_PC)) ) {
++			ADDCYC(CycTable[b1]);
++		}
++#else
+ 		ADDCYC(CycTable[b1]);
++#endif
++
+ 
+ 		temp = (int32_t)(timestamp - hook_ts);
+ 		hook_ts = timestamp;
+ 		if (MapIRQHook) MapIRQHook(temp);
+-		if (!run_overclocked) {
+-			FCEU_SoundCycles += temp;
+-			if (FCEU_SoundCycles >= FCEU_SoundNext) {
+-				temp = FCEU_SoundCycles;
+-				FCEU_SoundCycles = 0;
+-				FCEU_SoundCPUHook(temp);
+-			}
+-		}
++		if (!run_overclocked)
++			FCEU_SoundCPUHook(temp);
+ 		_PC++;
+ 		if (encryptOpcodes)
+ 			b1 = DecryptOpcode(b1);
+ 		switch (b1) {
+ 			#include "ops.h"
+ 		}
++
++#ifdef LUAJIT
++		/* post-hook detour */
++		if( unlikely(step) ) {
++			x6502_hook_ts = hook_ts;
++			return 0;
++		}
++#endif
+ 	}
+ 
+-	#undef _PC
+-	#define _PC X.PC
+-	_PC = pbackus;
+ 	x6502_hook_ts = hook_ts;
++
+ 	#undef RdRAM
+ 	#undef WrRAM
+ 	#undef ADDCYC
+ 	#define ADDCYC(x) ADDCYC_OC(x, overclocked)
++
++#ifdef LUAJIT
++	return 1;
++#endif
+ }
+
+From b7348d073da9c765980fcdc1fdeda554657d8ed9 Mon Sep 17 00:00:00 2001
+From: tail-ism <344906842+tail-ism@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 13:58:23 -0500
+Subject: [PATCH 2/2] Add files via upload
+
+---
+ src/luajit/l_emu.c   | 61 ++++++++++++++++++++++++++++++++++++++++++++
+ src/luajit/l_ppu.c   |  2 ++
+ src/luajit/l_state.c |  2 ++
+ 3 files changed, 65 insertions(+)
+
+diff --git a/src/luajit/l_emu.c b/src/luajit/l_emu.c
+index 1db507309..4a5690900 100644
+--- a/src/luajit/l_emu.c
++++ b/src/luajit/l_emu.c
+@@ -106,6 +106,58 @@ void lua_append_to_symbol_table(lua_State *L, const char *table_name, const lua_
+ 
+ 
+ 
++static const char *lua_format_print_args(lua_State *L)
++{
++    int n = lua_gettop(L);
++    luaL_Buffer b;
++    luaL_buffinit(L, &b);
++
++    lua_getglobal(L, "tostring");
++    for (int i = 1; i <= n; i++) {
++        lua_pushvalue(L, -1);  /* tostring */
++        lua_pushvalue(L, i);   /* arg i */
++        lua_call(L, 1, 1);
++
++        const char *s = lua_tostring(L, -1);
++        if (!s)
++            return NULL;
++
++        if (i > 1)
++            luaL_addchar(&b, '\t');
++        luaL_addstring(&b, s);
++        lua_pop(L, 1);
++    }
++    lua_pop(L, 1); /* pop tostring */
++    luaL_addchar(&b, '\n');
++    luaL_pushresult(&b);
++    return lua_tostring(L, -1);
++}
++
++static int lua_base_print(lua_State *L)
++{
++    const char *msg = lua_format_print_args(L);
++    if (!msg)
++        return luaL_error(L, "'tostring' must return a string to 'print'");
++
++    extern void FCEUD_Message(const char *s);
++    FCEUD_Message(msg);
++    lua_pop(L, 1);
++    return 0;
++}
++
++static int lua_base_error_log(lua_State *L)
++{
++    const char *msg = lua_format_print_args(L);
++    if (!msg)
++        return luaL_error(L, "'tostring' must return a string to 'log_error'");
++
++    extern void FCEUD_PrintError(const char *c);
++    FCEUD_PrintError(msg);
++    lua_pop(L, 1);
++    return 0;
++}
++
++
+ static int lua_panic(lua_State *L)
+ {
+     const char *msg = lua_tostring(L, -1);
+@@ -156,6 +208,14 @@ void RegisterLua(const char *base_dir)
+ 
+     luaL_openlibs(L);
+ 
++    lua_pushcfunction(L, lua_base_print);
++    lua_setglobal(L, "print");
++
++    lua_pushcfunction(L, lua_base_error_log);
++    lua_pushvalue(L, -1);
++    lua_setglobal(L, "log_warn");
++    lua_setglobal(L, "log_error");
++
+ 
+     // atomic crash handler
+     lua_atpanic(L, lua_panic);
+@@ -230,6 +290,7 @@ static void run_emu_frame_cb(lua_State *L, const char *field_name, int *cached_r
+     lua_rawgeti(L, LUA_REGISTRYINDEX, *cached_ref);
+ 
+     if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
++        lua_warn("Lua frame error (%s): %s\n", field_name, lua_tostring(L, -1));
+         lua_pop(L, 1);
+     }
+ }
+diff --git a/src/luajit/l_ppu.c b/src/luajit/l_ppu.c
+index ec70a0c36..0ffc73d64 100644
+--- a/src/luajit/l_ppu.c
++++ b/src/luajit/l_ppu.c
+@@ -16,6 +16,7 @@ extern uint8_t PALRAM[0x20], SPRAM[0x100], SPRBUF[0x100];
+ extern uint8_t vtoggle;
+ extern uint8_t XOffset;
+ extern uint32_t TempAddr, RefreshAddr;
++extern uint8_t *XBuf;
+ 
+ 
+ /*
+@@ -42,6 +43,7 @@ static lua_CoreSymbol lua_symbols[] = {
+     { "ntaram", &NTARAM },      // 0x800
+     { "palram", &PALRAM },      // 0x20
+     { "spram", &SPRAM },        // 0x100
++    { "xbuf", &XBuf },          // 256x240 framebuffer
+ 
+     { "ntpage", &vnapage },     // 4
+     { "chrpage", &VPage },      // 8
+diff --git a/src/luajit/l_state.c b/src/luajit/l_state.c
+index 87aeee6b9..a869494d1 100644
+--- a/src/luajit/l_state.c
++++ b/src/luajit/l_state.c
+@@ -43,6 +43,8 @@ static void run_emu_state_cb(lua_State *L, const char *field_name, int *cached_r
+     lua_rawgeti(L, LUA_REGISTRYINDEX, *cached_ref); // O(1) direct array access
+ 
+     if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
++        extern void FCEUD_PrintError(const char *c);
++        FCEUD_PrintError(lua_tostring(L, -1));
+         lua_pop(L, 1);
+     }
+ }
